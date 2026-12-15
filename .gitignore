@@ -1,0 +1,18 @@
+# Laufzeit-Cache & temporäre Dateien
+cache/*.json
+*.log
+*.tmp
+*.bak
+
+# Lokale Zertifikate, Secrets & Umgebungsvariablen
+certs/
+.env
+.env.*
+*.pem
+*.key
+
+# Lokale Archive & OS-Dateien
+*.zip
+.DS_Store
+Thumbs.db
+desktop.ini

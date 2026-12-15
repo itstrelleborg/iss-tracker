@@ -1,0 +1,505 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ISS Realtime-GIS Tracker | THWS 4D-GIS</title>
+    <meta
+      name="description"
+      content="Realtime-Analyse und 3D/2D-Visualisierung der Position der Internationalen Raumstation (ISS) inkl. überflogenem Land – THWS 4D-GIS Portfolioaufgabe 2."
+    />
+
+    <!-- Google Fonts (mit sauberem Offline-Fallback) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+
+    <!-- satellite.js (SGP4-Propagator, lokal gehostet) MUSS VOR dem ArcGIS AMD-Loader geladen werden -->
+    <script src="./assets/vendor/satellite.min.js"></script>
+
+    <!-- ArcGIS Maps SDK for JavaScript 4.32 (Dark Theme + CDN Loader) -->
+    <link rel="stylesheet" href="https://js.arcgis.com/4.32/esri/themes/dark/main.css" />
+    <script src="https://js.arcgis.com/4.32/"></script>
+
+    <!-- App Styles -->
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <!-- Vollbild-Karten-/Szenencontainer -->
+    <div id="viewDiv" aria-label="Interaktive 3D/2D ISS-Karte"></div>
+
+    <!-- Lade-Overlay beim Initialisieren -->
+    <div id="loadingOverlay" class="loading-overlay">
+      <div class="loading-card">
+        <div id="loadingSpinner" class="spinner"></div>
+        <h2 id="loadingTitle">ISS Realtime-GIS wird geladen …</h2>
+        <p id="loadingStatus">Initialisiere ArcGIS Maps SDK &amp; 3D-Globus</p>
+        <button id="btnRetryInit" class="btn-primary btn-retry hidden" type="button">
+          Erneut versuchen
+        </button>
+      </div>
+    </div>
+
+    <!-- Obere Steuerungsleiste -->
+    <header class="topbar glass">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M2 12h5M17 12h5M5 6v12M19 6v12M8 8v8M16 8v8" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>ISS Realtime-GIS</h1>
+          <span class="subtitle">THWS 4D-GIS · Aufgabe D</span>
+        </div>
+        <div id="sourceBadge" class="status-pill" title="Aktive Datenquelle">
+          <span class="pulse-dot"></span>
+          <span id="sourceBadgeText">Verbinde …</span>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <!-- 3D / 2D Umschalter -->
+        <div class="segmented" role="group" aria-label="Ansichtsmodus">
+          <button id="btnView3d" class="seg-btn active" type="button" data-mode="3d">
+            3D-Globus
+          </button>
+          <button id="btnView2d" class="seg-btn" type="button" data-mode="2d">
+            2D-Karte
+          </button>
+        </div>
+
+        <!-- Grundkarten-Auswahl -->
+        <div class="control-group">
+          <label class="sr-only" for="basemapSelect">Grundkarte</label>
+          <select id="basemapSelect" class="select-input" title="Grundkarte wechseln">
+            <option value="satellite">Grundkarte: Satellit (DE)</option>
+            <option value="dark">Grundkarte: Dark Canvas (DE)</option>
+            <option value="osm">Grundkarte: OpenStreetMap (DE)</option>
+            <option value="topo">Grundkarte: Topographisch</option>
+          </select>
+        </div>
+
+        <!-- Standort-Sichtbarkeit per Klick prüfen -->
+        <button
+          id="btnPickLocation"
+          class="icon-btn accent-btn"
+          type="button"
+          title="Standort auf der Erde anklicken, um sichtbare ISS-Überflüge zu berechnen"
+        >
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+            <circle cx="12" cy="10" r="3" />
+          </svg>
+          <span>Sichtbarkeit</span>
+        </button>
+
+        <!-- NASA ISS Live-Kamera (Picture-in-Picture) -->
+        <button
+          id="btnLiveCam"
+          class="icon-btn"
+          type="button"
+          title="NASA ISS Live-Kamera (Picture-in-Picture) ein-/ausblenden"
+        >
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="23 7 16 12 23 17 23 7" />
+            <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+          </svg>
+          <span>Live-Cam</span>
+        </button>
+
+        <!-- Velocity verbinden -->
+        <button id="btnVelocityConfig" class="icon-btn" type="button" title="ArcGIS Velocity Services konfigurieren">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" />
+          </svg>
+          <span>Velocity</span>
+        </button>
+
+        <!-- Projekt-Info -->
+        <button id="btnInfo" class="icon-btn" type="button" title="Informationen zu Datenquellen & Methodik">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="10" />
+            <path d="M12 16v-4M12 8h.01" />
+          </svg>
+          <span>Info</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Linkes Telemetrie-, Layer- & Legenden-Panel -->
+    <aside id="hudPanel" class="hud-panel glass" aria-label="ISS Telemetrie und Steuerung">
+      <div class="hud-header">
+        <span class="hud-section-title">Echtzeit-Telemetrie</span>
+        <button id="btnCollapseHud" class="collapse-btn" type="button" title="Panel ein-/ausklappen" aria-expanded="true">
+          ▾
+        </button>
+      </div>
+
+      <div id="hudBody" class="hud-body">
+        <!-- Kern-Ergebnis Aufgabe d: Aktuell überflogenes Land -->
+        <section class="country-card" id="countryCard">
+          <div class="country-card-top">
+            <span class="label-caps">Aktuell überflogenes Gebiet</span>
+            <span id="countryGeomBadge" class="mini-badge ocean">Wird ermittelt …</span>
+          </div>
+          <div class="country-name-row">
+            <strong id="countryName">Lade Position …</strong>
+            <span id="countryIso" class="iso-chip hidden"></span>
+          </div>
+          <div class="country-actions">
+            <span id="countrySubtext" class="muted-small">Spatial Join (Intersects)</span>
+            <button id="btnZoomCountry" class="text-action-btn" type="button" disabled>
+              Auf Land zoomen ↗
+            </button>
+          </div>
+          <div id="nextCountryRow" class="next-country-row">
+            <span class="next-country-label">Als Nächstes:</span>
+            <span id="nextCountryText" class="next-country-val">Wird berechnet …</span>
+          </div>
+        </section>
+
+        <!-- Telemetrie-Werte -->
+        <section class="telemetry-grid" aria-label="Aktuelle Messwerte">
+          <div class="metric-box">
+            <span class="metric-label">Breite (WGS 84)</span>
+            <span id="metricLat" class="metric-value mono">--</span>
+          </div>
+          <div class="metric-box">
+            <span class="metric-label">Länge (WGS 84)</span>
+            <span id="metricLon" class="metric-value mono">--</span>
+          </div>
+          <div class="metric-box">
+            <span class="metric-label">Flughöhe <span id="metricAltSource" class="metric-tag">2D→3D</span></span>
+            <span id="metricAlt" class="metric-value mono">-- km</span>
+          </div>
+          <div class="metric-box">
+            <span class="metric-label">Geschwindigkeit</span>
+            <span id="metricVel" class="metric-value mono">-- km/h</span>
+          </div>
+          <div class="metric-box">
+            <span class="metric-label">Sichtbarkeitsradius</span>
+            <span id="metricFootprint" class="metric-value mono">-- km</span>
+          </div>
+          <div class="metric-box">
+            <span class="metric-label">Beleuchtung</span>
+            <span id="metricSolar" class="metric-value">--</span>
+          </div>
+          <div class="metric-box metric-wide">
+            <span id="metricRefDistLabel" class="metric-label">Distanz zu Würzburg (THWS)</span>
+            <span id="metricRefDist" class="metric-value mono">-- km</span>
+          </div>
+        </section>
+
+        <!-- Kamera- & Darstellungsaktionen -->
+        <section class="action-bar">
+          <button id="btnFollow" class="action-btn active" type="button" title="Kamera folgt automatisch der ISS">
+            ◎ ISS verfolgen
+          </button>
+          <button id="btnCenter" class="action-btn" type="button" title="Einmalig auf die ISS zentrieren">
+            ⌖ Zentrieren
+          </button>
+          <button id="btnSunLighting" class="action-btn active" type="button" title="Echtzeit-Tag/Nacht-Beleuchtung in 3D">
+            ☀ Tag/Nacht
+          </button>
+        </section>
+
+        <!-- Layer-Steuerung & Legende -->
+        <section class="panel-section">
+          <h2 class="section-heading">Karten-Layer &amp; Legende</h2>
+          <ul class="layer-list">
+            <li class="layer-item static-item">
+              <span class="legend-swatch swatch-iss" aria-hidden="true"></span>
+              <span class="layer-label">ISS-Position (~420 km) &amp; Nadir-Punkt</span>
+            </li>
+            <li class="layer-item">
+              <label class="layer-toggle">
+                <input type="checkbox" id="toggleCountry" checked />
+                <span class="legend-swatch swatch-country" aria-hidden="true"></span>
+                <span class="layer-label">Überflogenes Land (Polygon)</span>
+              </label>
+            </li>
+            <li class="layer-item">
+              <label class="layer-toggle">
+                <input type="checkbox" id="toggleFootprint" checked />
+                <span class="legend-swatch swatch-footprint" aria-hidden="true"></span>
+                <span class="layer-label">Sichtbarkeitsbereich (Footprint)</span>
+              </label>
+            </li>
+            <li class="layer-item">
+              <label class="layer-toggle">
+                <input type="checkbox" id="toggleTrack" checked />
+                <span class="legend-swatch swatch-track" aria-hidden="true"></span>
+                <span class="layer-label">Live-Flugbahn (seit Seitenaufruf)</span>
+              </label>
+            </li>
+            <li class="layer-item">
+              <label class="layer-toggle">
+                <input type="checkbox" id="togglePastTrack" checked />
+                <span class="legend-swatch swatch-past-track" aria-hidden="true"></span>
+                <span class="layer-label">Vorheriger Verlauf (~90 Min.)</span>
+              </label>
+            </li>
+            <li class="layer-item">
+              <label class="layer-toggle">
+                <input type="checkbox" id="toggleFutureTrack" checked />
+                <span class="legend-swatch swatch-future-track" aria-hidden="true"></span>
+                <span class="layer-label">Zukünftige Flugbahn (~93 Min.)</span>
+              </label>
+            </li>
+            <li class="layer-item">
+              <label class="layer-toggle">
+                <input type="checkbox" id="toggleBorders" checked />
+                <span class="legend-swatch swatch-borders" aria-hidden="true"></span>
+                <span class="layer-label">Weltweite Landesgrenzen (Kontext)</span>
+              </label>
+            </li>
+          </ul>
+        </section>
+
+        <!-- Aktuelle ISS-Crew (Open Notify astros.json) -->
+        <section class="panel-section">
+          <details id="crewDetails" class="crew-details">
+            <summary class="crew-summary">
+              <span class="section-heading section-heading-inline">Aktuelle ISS-Besatzung</span>
+              <span id="crewCountBadge" class="mini-badge ocean">Lädt …</span>
+            </summary>
+            <ul id="crewList" class="crew-list">
+              <li class="history-empty">Lade Crew-Daten von Open Notify …</li>
+            </ul>
+          </details>
+        </section>
+
+        <!-- Überflug-Verlauf -->
+        <section class="panel-section">
+          <div class="section-row">
+            <h2 class="section-heading">Überflug-Verlauf</h2>
+            <span id="trailCount" class="muted-small mono">0 Punkte</span>
+          </div>
+          <ul id="passHistoryList" class="history-list">
+            <li class="history-empty">Warte auf erste Positionsdaten …</li>
+          </ul>
+        </section>
+      </div>
+    </aside>
+
+    <!-- Rechtes Panel: ISS-Sichtbarkeit am gewählten Standort -->
+    <aside id="passPanel" class="pass-panel glass hidden" aria-label="ISS-Sichtbarkeitsvorhersage">
+      <div class="pass-header">
+        <div>
+          <span class="hud-section-title">ISS-Sichtbarkeit am Standort</span>
+          <div id="passLocationTitle" class="pass-location-title">Standort wählen …</div>
+          <div id="passLocationCoords" class="muted-small mono">--° N, --° E</div>
+        </div>
+        <button id="btnClosePassPanel" class="modal-close" type="button" aria-label="Panel schließen">✕</button>
+      </div>
+      <div class="pass-toolbar">
+        <button id="btnRepickLocation" class="action-btn" type="button">📍 Neu auf Karte wählen</button>
+        <button id="btnPresetWuerzburg" class="action-btn" type="button" title="THWS Würzburg (49,79° N, 9,95° E)">
+          Würzburg (THWS)
+        </button>
+      </div>
+      <div id="passResultsBody" class="pass-body">
+        <p class="pass-empty">
+          Klicke auf einen beliebigen Punkt auf dem Globus oder der Karte, um zu berechnen, von wann bis wann die ISS dort sichtbar ist.
+        </p>
+      </div>
+      <div class="pass-footer muted-small">
+        Kriterien: Höhe ≥ 10° · ISS beleuchtet · Dämmerung/Nacht (Sonne ≤ −6°) · Lokale Zeit
+      </div>
+    </aside>
+
+    <!-- NASA ISS Live-Kamera (Picture-in-Picture) -->
+    <aside id="liveCamPanel" class="livecam-panel glass hidden" aria-label="NASA ISS Live-Kamera">
+      <div class="livecam-header">
+        <div class="livecam-title-group">
+          <span class="hud-section-title">NASA ISS Live-Kamera</span>
+          <span id="liveCamSolarBadge" class="mini-badge ocean">Tag/Nacht …</span>
+        </div>
+        <button id="btnCloseLiveCam" class="modal-close" type="button" aria-label="Live-Cam schließen">✕</button>
+      </div>
+      <div class="livecam-frame-wrap">
+        <iframe
+          id="liveCamIframe"
+          title="NASA ISS Live Earth View"
+          sandbox="allow-scripts allow-same-origin allow-presentation"
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+          allowfullscreen
+          referrerpolicy="strict-origin-when-cross-origin"
+        ></iframe>
+      </div>
+      <div id="liveCamVelocityNote" class="livecam-note hidden">
+        <strong>Hinweis zum Live-Footage:</strong> Durch die Abruf- und Verarbeitungsverzögerung in ArcGIS Velocity (einige Minuten) weicht das NASA-Livebild zeitlich leicht von der dargestellten ISS-Position ab.
+      </div>
+      <div class="livecam-footer">
+        <div class="livecam-switches">
+          <button id="btnCamHd" class="text-action-btn" type="button">ISS HD View</button>
+          <button id="btnCamNasa" class="text-action-btn" type="button">NASA Live</button>
+        </div>
+        <a
+          class="muted-small livecam-link"
+          href="https://www.youtube.com/@NASA/streams"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          YouTube ↗
+        </a>
+      </div>
+    </aside>
+
+    <!-- Hinweis-Banner (z. B. Stream-Service 2D/3D Hinweis oder Netzwerk-Fallback) -->
+    <div id="noticeBanner" class="notice-banner glass hidden" role="status"></div>
+
+    <!-- Untere GIS-Statusleiste -->
+    <footer class="statusbar glass">
+      <div class="status-left">
+        <span id="cursorCoords" class="mono">Cursor: --° N, --° E (WGS 84)</span>
+      </div>
+      <div class="status-right">
+        <span id="lastUpdateText" class="mono">Aktualisiert: --:--:--</span>
+        <span class="divider">·</span>
+        <span id="intervalLabel">Intervall: 5 s</span>
+      </div>
+    </footer>
+
+    <!-- Modal 1: ArcGIS Velocity Services verbinden -->
+    <div id="velocityModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="velocityModalTitle">
+      <div class="modal-card glass">
+        <div class="modal-header">
+          <h2 id="velocityModalTitle">ArcGIS Velocity Services verbinden</h2>
+          <button class="modal-close" type="button" data-close-modal="velocityModal" aria-label="Schließen">✕</button>
+        </div>
+        <form id="velocityForm" class="modal-body">
+          <p class="modal-intro">
+            Unterstützt sowohl <strong>FeatureServer/0</strong> als auch <strong>StreamServer</strong> (automatische WebSocket-Bridge für 3D &amp; 2D!).
+            Falls dein Service <code>499 Token Required</code> meldet, teile ihn im Portal auf „Öffentlich“ oder melde dich beim Login-Dialog an.
+          </p>
+
+          <div>
+            <button id="btnFillThwsStreams" class="btn-secondary btn-full" type="button">
+              THWS StreamServer-URLs (ISS_out_pos &amp; ISS_out_countries) einfügen
+            </button>
+          </div>
+
+          <div class="form-field">
+            <label for="cfgMode">Datenquellen-Modus</label>
+            <select id="cfgMode" class="form-input">
+              <option value="auto">Automatisch (Velocity/Stream falls URL gesetzt, sonst Live-Fallback)</option>
+              <option value="velocity">ArcGIS Velocity / StreamServer erzwingen</option>
+              <option value="fallback">Live-Fallback (HTTPS ISS API + Esri World Countries)</option>
+              <option value="simulated">Offline Orbit-Simulation (Demo)</option>
+            </select>
+          </div>
+
+          <div class="form-field">
+            <label for="cfgIssFeatureUrl">1. ISS Position Service URL (FeatureServer/0 oder StreamServer)</label>
+            <input
+              id="cfgIssFeatureUrl"
+              class="form-input"
+              type="url"
+              placeholder="https://gislabor101.fkv.thws.de:7143/arcgis/rest/services/ISS_out_pos/StreamServer"
+            />
+          </div>
+
+          <div class="form-field">
+            <label for="cfgCountryPolyUrl">2. Überflogenes Land Service URL (FeatureServer/0 oder StreamServer)</label>
+            <input
+              id="cfgCountryPolyUrl"
+              class="form-input"
+              type="url"
+              placeholder="https://gislabor101.fkv.thws.de:7143/arcgis/rest/services/ISS_out_countries/StreamServer"
+            />
+          </div>
+
+          <div class="form-field">
+            <label for="cfgStreamUrl">3. Optional: Separater 2D-Stream Layer (nur nötig, falls Feld 1 ein FeatureServer ist)</label>
+            <input
+              id="cfgStreamUrl"
+              class="form-input"
+              type="url"
+              placeholder="Leer lassen, wenn Feld 1 bereits ein StreamServer ist"
+            />
+            <small class="field-hint">
+              Bei <code>.../StreamServer</code> in Feld 1 &amp; 2 verbindet sich die App per WebSocket-Bridge automatisch sowohl in 3D als auch in 2D!
+            </small>
+          </div>
+
+          <div class="form-row">
+            <div class="form-field">
+              <label for="cfgIntervalSec">Abrufintervall (Sekunden)</label>
+              <input id="cfgIntervalSec" class="form-input" type="number" min="2" max="120" value="5" />
+            </div>
+            <div class="form-field">
+              <label for="cfgApiKey">ArcGIS Token (bei Code 499)</label>
+              <input id="cfgApiKey" class="form-input" type="password" placeholder="Leer lassen bei öffentlichen Services" />
+            </div>
+          </div>
+
+          <!-- Direktes THWS-Portal-Login für XAMPP (umgeht fehlende CORS-Header auf /portal/sharing/rest/generateToken) -->
+          <div class="thws-auth-box">
+            <div class="thws-auth-title">THWS-Portal Token direkt holen (<code>gislabor101.fkv.thws.de/portal</code>)</div>
+            <div class="form-row">
+              <input id="thwsUser" class="form-input" type="text" placeholder="THWS-Benutzername (z. B. k12345)" autocomplete="username" />
+              <input id="thwsPass" class="form-input" type="password" placeholder="THWS-Portal Passwort" autocomplete="current-password" />
+            </div>
+            <div class="thws-auth-actions">
+              <span id="thwsAuthStatus" class="field-hint">Wird nur einmalig an das THWS-Portal gesendet (nicht gespeichert).</span>
+              <button id="btnFetchThwsToken" class="btn-secondary" type="button">Token abrufen</button>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-field">
+              <label for="cfgExaggeration">3D-Höhendarstellung (Workaround 1)</label>
+              <select id="cfgExaggeration" class="form-input">
+                <option value="1">1× Realmaßstab (~420 km)</option>
+                <option value="2">2× Überhöht (Präsentation)</option>
+                <option value="3">3× Stark überhöht (Globus-Übersicht)</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label for="cfgDefaultAlt">Standardhöhe ohne Z-Feld (km)</label>
+              <input id="cfgDefaultAlt" class="form-input" type="number" min="200" max="1000" value="420" />
+            </div>
+          </div>
+
+          <label class="layer-toggle layer-toggle-compact">
+            <input type="checkbox" id="cfgEnrichAltitude" checked />
+            <span>Reale ISS-Flughöhe im 2D-Velocity-Modus</span>
+          </label>
+
+          <div class="modal-footer">
+            <button id="btnResetConfig" class="btn-secondary" type="button">Zurücksetzen (config.js)</button>
+            <button class="btn-primary" type="submit">Übernehmen &amp; verbinden</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Modal 2: Datenquellen & Attribution -->
+    <div id="infoModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="infoModalTitle">
+      <div class="modal-card glass">
+        <div class="modal-header">
+          <h2 id="infoModalTitle">Info · Datenquellen</h2>
+          <button class="modal-close" type="button" data-close-modal="infoModal" aria-label="Schließen">✕</button>
+        </div>
+        <div class="modal-body info-content">
+          <h3>Datenquellen &amp; Attribution</h3>
+          <ul>
+            <li><strong>ISS-Position (Open Notify API):</strong> <code>http://api.open-notify.org/iss-now.json</code></li>
+            <li><strong>ISS-Flughöhe &amp; Live-Telemetrie (wheretheiss.at):</strong> <code>https://api.wheretheiss.at/v1/satellites/25544</code> (reale Flughöhe im 2D-Velocity-Modus, Live-Fallback &amp; TLE-Bahndaten inkl. CelesTrak NORAD)</li>
+            <li><strong>Länderpolygone:</strong> Esri Living Atlas (World Countries Generalized)</li>
+            <li><strong>Grundkarten:</strong> Esri World Imagery, World Dark Gray Canvas, World Topo Map, OpenStreetMap Contributors</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- Einstiegspunkt -->
+    <script type="module" src="./src/app.js"></script>
+  </body>
+</html>

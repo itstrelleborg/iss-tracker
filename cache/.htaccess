@@ -1,0 +1,2 @@
+# Verhindert direkten HTTP-Zugriff auf interne Cache-Dateien
+Require all denied
