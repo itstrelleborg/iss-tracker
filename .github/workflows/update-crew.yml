@@ -1,0 +1,61 @@
+name: Update ISS Crew Data
+
+on:
+  schedule:
+    - cron: "15 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-crew:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Fetch and validate Open Notify crew data
+        run: |
+          curl -fsSL --max-time 15 "http://api.open-notify.org/astros.json" -o /tmp/astros.raw.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          raw = json.loads(Path("/tmp/astros.raw.json").read_text(encoding="utf-8"))
+          if raw.get("message") != "success" or not isinstance(raw.get("people"), list) or not raw["people"]:
+              raise SystemExit("Invalid Open Notify payload")
+
+          cleaned_people = []
+          for entry in raw["people"]:
+              if isinstance(entry, dict):
+                  name = str(entry.get("name", "")).strip()
+                  craft = str(entry.get("craft", "")).strip()
+                  if name and craft:
+                      cleaned_people.append({"name": name, "craft": craft})
+
+          if not cleaned_people:
+              raise SystemExit("No valid crew entries found")
+
+          payload = {
+              "message": "success",
+              "number": len(cleaned_people),
+              "people": cleaned_people,
+          }
+          Path("assets/iss-crew.json").write_text(
+              json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          PY
+
+      - name: Commit updated crew snapshot if changed
+        run: |
+          if git diff --quiet assets/iss-crew.json; then
+            echo "No crew changes detected."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/iss-crew.json
+          git commit -m "chore: update ISS crew snapshot from Open Notify"
+          git push
