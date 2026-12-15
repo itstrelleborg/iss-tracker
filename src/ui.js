@@ -49,6 +49,7 @@ export class UiController {
     this.handlers = handlers;
     this.passHistory = [];
     this.lastRegionKey = null;
+    this.mobileMq = window.matchMedia("(max-width: 768px)");
 
     this.el = {
       loadingOverlay: document.getElementById("loadingOverlay"),
@@ -66,6 +67,8 @@ export class UiController {
       btnVelocityConfig: document.getElementById("btnVelocityConfig"),
       btnInfo: document.getElementById("btnInfo"),
       hudPanel: document.getElementById("hudPanel"),
+      hudHeader: document.getElementById("hudHeader"),
+      hudMobileSummary: document.getElementById("hudMobileSummary"),
       btnCollapseHud: document.getElementById("btnCollapseHud"),
       countryCard: document.getElementById("countryCard"),
       countryGeomBadge: document.getElementById("countryGeomBadge"),
@@ -147,18 +150,65 @@ export class UiController {
       this.handlers.onBasemapChange(e.target.value);
     });
 
-    // HUD ein-/ausklappen
-    this.el.btnCollapseHud.addEventListener("click", () => {
-      const collapsed = this.el.hudPanel.classList.toggle("collapsed");
-      this.el.btnCollapseHud.textContent = collapsed ? "▸" : "▾";
-      this.el.btnCollapseHud.setAttribute("aria-expanded", String(!collapsed));
+    // HUD ein-/ausklappen (Desktop: Seitenpanel, Mobil: Bottom-Sheet inkl. Tippen & Wischen)
+    const toggleHud = () => {
+      const currentlyCollapsed = this.el.hudPanel.classList.contains("collapsed");
+      this._setHudCollapsed(!currentlyCollapsed);
+    };
+
+    this.el.btnCollapseHud.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleHud();
+    });
+
+    this.el.hudHeader?.addEventListener("click", () => {
+      if (this.isMobileLayout()) {
+        toggleHud();
+      }
+    });
+
+    // Touch-Swipe auf dem Bottom-Sheet-Header (Hoch = öffnen, Runter = einklappen)
+    let touchStartY = null;
+    this.el.hudHeader?.addEventListener(
+      "touchstart",
+      (e) => {
+        if (!this.isMobileLayout() || !e.touches.length) return;
+        touchStartY = e.touches[0].clientY;
+      },
+      { passive: true }
+    );
+    this.el.hudHeader?.addEventListener(
+      "touchend",
+      (e) => {
+        if (touchStartY === null || !this.isMobileLayout() || !e.changedTouches.length) return;
+        const deltaY = e.changedTouches[0].clientY - touchStartY;
+        touchStartY = null;
+        if (Math.abs(deltaY) >= 28) {
+          this._setHudCollapsed(deltaY > 0);
+        }
+      },
+      { passive: true }
+    );
+
+    // Mobil initial kompakt eingeklappt starten, damit Globus/Karte sofort frei sichtbar sind
+    if (this.isMobileLayout()) {
+      this._setHudCollapsed(true);
+    }
+    this.mobileMq.addEventListener?.("change", (e) => {
+      this._setHudCollapsed(e.matches);
     });
 
     // Schnellaktionen
     this.el.btnFollow.addEventListener("click", () => this.handlers.onToggleFollow());
-    this.el.btnCenter.addEventListener("click", () => this.handlers.onCenterIss());
+    this.el.btnCenter.addEventListener("click", () => {
+      this.handlers.onCenterIss();
+      if (this.isMobileLayout()) this._setHudCollapsed(true);
+    });
     this.el.btnSunLighting.addEventListener("click", () => this.handlers.onToggleSunLighting());
-    this.el.btnZoomCountry.addEventListener("click", () => this.handlers.onZoomCountry());
+    this.el.btnZoomCountry.addEventListener("click", () => {
+      this.handlers.onZoomCountry();
+      if (this.isMobileLayout()) this._setHudCollapsed(true);
+    });
 
     // Layer-Schalter
     this.el.toggleCountry.addEventListener("change", (e) =>
@@ -187,6 +237,7 @@ export class UiController {
     };
     const openLiveCam = (streamKey = "hd") => {
       this.el.passPanel.classList.add("hidden");
+      if (this.isMobileLayout()) this._setHudCollapsed(true);
       this.el.liveCamPanel.classList.remove("hidden");
       this.el.btnLiveCam.classList.add("active");
       this.el.liveCamIframe.src = CAM_STREAMS[streamKey] || CAM_STREAMS.hd;
@@ -420,17 +471,40 @@ export class UiController {
     this.el.cursorCoords.textContent = `Cursor: ${formatLat(lat)}, ${formatLon(lon)} (WGS 84)`;
   }
 
+  isMobileLayout() {
+    return this.mobileMq.matches;
+  }
+
+  _setHudCollapsed(collapsed) {
+    this.el.hudPanel.classList.toggle("collapsed", collapsed);
+    if (!collapsed && this.isMobileLayout()) {
+      this._closeLiveCam();
+      if (!this.el.passPanel.classList.contains("hidden")) {
+        this.el.passPanel.classList.add("hidden");
+        this.handlers.onClosePassPanel?.();
+      }
+    }
+    const mobile = this.isMobileLayout();
+    this.el.btnCollapseHud.textContent = collapsed ? (mobile ? "▴" : "▸") : "▾";
+    this.el.btnCollapseHud.setAttribute("aria-expanded", String(!collapsed));
+  }
+
   setPickModeState(picking) {
     this.el.btnPickLocation.classList.toggle("picking", picking);
     this.el.btnPickLocation.querySelector("span").textContent = picking
-      ? "Ort anklicken …"
+      ? this.isMobileLayout()
+        ? "Ort tippen"
+        : "Ort anklicken …"
       : "Sichtbarkeit";
     if (picking) {
       this._closeLiveCam();
+      if (this.isMobileLayout()) this._setHudCollapsed(true);
       this.el.passPanel.classList.remove("hidden");
       this.setNotice({
         type: "info",
-        text: "Klicke auf einen beliebigen Ort auf dem Globus oder der Karte, um sichtbare ISS-Überflüge zu berechnen (Esc zum Abbrechen)."
+        text: this.isMobileLayout()
+          ? "Tippe auf einen Ort auf der Karte, um ISS-Überflüge zu berechnen."
+          : "Klicke auf einen beliebigen Ort auf dem Globus oder der Karte, um sichtbare ISS-Überflüge zu berechnen (Esc zum Abbrechen)."
       });
     } else {
       this.setNotice(null);
@@ -438,6 +512,7 @@ export class UiController {
   }
 
   showPassLoading(lat, lon, preliminaryLabel = "Ermittle Standort …") {
+    if (this.isMobileLayout()) this._setHudCollapsed(true);
     this.el.passPanel.classList.remove("hidden");
     this.el.passLocationTitle.textContent = preliminaryLabel;
     this.el.passLocationCoords.textContent = `${formatLat(lat)}, ${formatLon(lon)} (WGS 84)`;
@@ -621,6 +696,16 @@ export class UiController {
         ? `Zugehörigkeit: ${continent}`
         : "Landesgeometrie im Karten-Layer hervorgehoben";
       this.el.btnZoomCountry.disabled = !hasGeom;
+    }
+
+    // Mobile Bottom-Sheet Kompakttitel (aktuelles Gebiet + Höhe)
+    if (this.el.hudMobileSummary) {
+      const regionLabel = overOcean
+        ? "Internationale Gewässer"
+        : snapshot.country?.iso
+          ? `${snapshot.country.name} (${snapshot.country.iso})`
+          : snapshot.country?.name || "Unbekannt";
+      this.el.hudMobileSummary.textContent = `${regionLabel} · ${snapshot.altitudeKm.toFixed(0)} km`;
     }
 
     // 3. Telemetrie-Karten

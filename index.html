@@ -2,7 +2,10 @@
 <html lang="de">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#19194a" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>ISS Realtime-GIS Tracker | THWS 4D-GIS</title>
     <meta
       name="description"
@@ -131,10 +134,14 @@
       </div>
     </header>
 
-    <!-- Linkes Telemetrie-, Layer- & Legenden-Panel -->
+    <!-- Linkes Telemetrie-, Layer- & Legenden-Panel (mobil: Bottom-Sheet) -->
     <aside id="hudPanel" class="hud-panel glass" aria-label="ISS Telemetrie und Steuerung">
-      <div class="hud-header">
-        <span class="hud-section-title">Echtzeit-Telemetrie</span>
+      <div id="hudHeader" class="hud-header">
+        <span class="hud-sheet-handle" aria-hidden="true"></span>
+        <div class="hud-header-text">
+          <span class="hud-section-title">Echtzeit-Telemetrie</span>
+          <span id="hudMobileSummary" class="hud-mobile-summary">Lade Position …</span>
+        </div>
         <button id="btnCollapseHud" class="collapse-btn" type="button" title="Panel ein-/ausklappen" aria-expanded="true">
           ▾
         </button>
