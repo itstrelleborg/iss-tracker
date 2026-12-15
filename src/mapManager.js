@@ -24,6 +24,16 @@ import { WorldLabelManager } from "./labelManager.js";
 const ISS_ICON_URL = new URL("../assets/iss-2d.svg", import.meta.url).href;
 
 /**
+ * Feste Kamera-Parameter für den ISS-Verfolgungsmodus (Auto-Follow).
+ * Ein konstanter Maßstab (`scale`) in 3D verhindert den Zoom-Drift, der entsteht,
+ * wenn `this.view.zoom` bei jedem Update erneut an `SceneView.goTo()` übergeben wird.
+ */
+const FOLLOW_SCALE_3D = 42000000;
+const FOLLOW_TILT_3D = 32;
+const FOLLOW_HEADING_3D = 0;
+const FOLLOW_ZOOM_2D = 3.5;
+
+/**
  * Erzeugt XSS-sicheren Popup-Inhalt ausschließlich über DOM-Knoten & textContent
  * (verhindert HTML-Injection durch externe Velocity-/Feature-Attribute).
  */
@@ -1100,9 +1110,9 @@ export class MapManager {
     if (this.viewMode === "3d") {
       const target = {
         center: [lon, lat],
-        zoom: this.view.zoom && this.view.zoom >= 1.5 && this.view.zoom <= 8 ? this.view.zoom : 2.8,
-        tilt: this.view.camera?.tilt ?? 32,
-        heading: this.view.camera?.heading ?? 0
+        scale: FOLLOW_SCALE_3D,
+        tilt: FOLLOW_TILT_3D,
+        heading: FOLLOW_HEADING_3D
       };
       this.view
         .goTo(target, { animate, duration: 1000, easing: "ease-in-out" })
@@ -1112,7 +1122,7 @@ export class MapManager {
         .goTo(
           {
             center: [lon, lat],
-            zoom: Math.max(this.view.zoom || 4, 3)
+            zoom: FOLLOW_ZOOM_2D
           },
           { animate, duration: 900, easing: "ease-in-out" }
         )
